@@ -2,43 +2,38 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Link2, BarChart3, Wallet, User, ShieldAlert, Settings, LogOut,
   Menu, X, Copy, QrCode, Search,
-  Trash2, Edit3, Power, Lock,
+  Trash2, Edit3, Power,
   TrendingUp, Eye, DollarSign, Users,
-  ShieldCheck, Clock,
-  CreditCard, Sparkles, CheckCircle2, XCircle, Play, Database
+  ShieldCheck, CreditCard, Sparkles, CheckCircle2, XCircle, Play
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip
 } from 'recharts';
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut
+  getAuth, onAuthStateChanged, signOut,
+  signInWithEmailAndPassword, createUserWithEmailAndPassword
 } from 'firebase/auth';
 import {
   getFirestore, doc, setDoc, updateDoc, deleteDoc,
   onSnapshot, collection, addDoc
 } from 'firebase/firestore';
 
-const hasFirebaseConfig = typeof __firebase_config !== 'undefined' && __firebase_config;
-let app = null;
-let auth = null;
-let db = null;
+// YOUR LIVE FIREBASE CONFIG
+const firebaseConfig = {
+  apiKey: "AIzaSyAraZTcYagfxwls5YoKRQB0iCcU2uHCRKc",
+  authDomain: "chiggupay.firebaseapp.com",
+  projectId: "chiggupay",
+  storageBucket: "chiggupay.firebasestorage.app",
+  messagingSenderId: "408821257583",
+  appId: "1:408821257583:web:34b080bb2686bff132c49a",
+  measurementId: "G-L40TTZ7LD2"
+};
 
-if (hasFirebaseConfig) {
-  try {
-    const firebaseConfig = typeof __firebase_config === 'string'
-      ? JSON.parse(__firebase_config)
-      : __firebase_config;
-    app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    db = getFirestore(app);
-  } catch (err) {
-    console.warn('Firebase initialization failed, falling back to local mode:', err);
-  }
-}
-
-const isCloudReady = Boolean(auth && db);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = 'chiggupay';
 
 const USD_TO_INR = 84.5;
 const DEFAULT_CPM = 9.0;
@@ -64,13 +59,13 @@ const formatIST = (dateInput) => {
       hour12: true,
     }) + ' IST';
   } catch {
-    return '30 Dec, 10:45 AM IST';
+    return '30 Dec, 11:00 AM IST';
   }
 };
 
 const generateDailyChartData = (cpmBase = DEFAULT_CPM, links = []) => {
   const days = [];
-  const now = new Date('2026-12-30T10:45:00+05:30');
+  const now = new Date();
   const totalsByDate = {};
 
   links.forEach((l) => {
@@ -168,7 +163,7 @@ const StatusBadge = ({ status }) => {
   );
 };
 
-const QrPreviewSVG = ({ value = 'https://rdlnk.gg/demo' }) => {
+const QrPreviewSVG = ({ value = 'https://chiggupay.vercel.app' }) => {
   const size = 15;
   const cells = useMemo(() => {
     let hash = 0;
@@ -212,10 +207,10 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
 
-  // Login / Signup Form State (NO pre-filled personal details)
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
+  const [authMode, setAuthMode] = useState('login');
   const [authInput, setAuthInput] = useState({ name: '', username: '', email: '', password: '' });
   const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -228,11 +223,9 @@ export default function App() {
   const [adminUsers, setAdminUsers] = useState([]);
 
   const [globalCpm, setGlobalCpm] = useState(DEFAULT_CPM);
-  const [tier1Note, setTier1Note] = useState('Flat $9.00 CPM on verified traffic');
   const [announcement, setAnnouncement] = useState('Welcome to ChigguPay! Shorten links & earn $9.00 CPM.');
   const [announcementDraft, setAnnouncementDraft] = useState(announcement);
   const [cpmDraft, setCpmDraft] = useState(DEFAULT_CPM);
-  const [tier1Draft, setTier1Draft] = useState(tier1Note);
 
   const [profile, setProfile] = useState(EMPTY_PROFILE);
 
@@ -255,27 +248,9 @@ export default function App() {
   const [wdAccount, setWdAccount] = useState('');
 
   useEffect(() => {
-    if (!isCloudReady) {
-      setAuthReady(true);
-      return;
-    }
-
-    const initAuth = async () => {
-      try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-      } catch (err) {
-        console.error('Auth init error:', err);
-      } finally {
-        setAuthReady(true);
-      }
-    };
-    initAuth();
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
+      setAuthReady(true);
     });
     return () => unsubscribe();
   }, []);
@@ -289,91 +264,106 @@ export default function App() {
     setTimeout(() => setToast(null), 3200);
   }, []);
 
+  // REAL-TIME FIRESTORE LISTENERS
   useEffect(() => {
-    if (!user || !isCloudReady) return;
+    if (!user) return;
 
     const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global');
     const unsubSettings = onSnapshot(settingsRef, (snap) => {
       if (snap.exists()) {
         const data = snap.data();
         if (typeof data.globalCpm === 'number') { setGlobalCpm(data.globalCpm); setCpmDraft(data.globalCpm); }
-        if (data.tier1Note !== undefined) { setTier1Note(data.tier1Note); setTier1Draft(data.tier1Note); }
         if (data.announcement !== undefined) { setAnnouncement(data.announcement); setAnnouncementDraft(data.announcement); }
       }
-    }, (err) => console.error('Settings snapshot error:', err));
+    }, (err) => console.error('Settings error:', err));
 
     const profileRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main');
     const unsubProfile = onSnapshot(profileRef, (snap) => {
       if (snap.exists()) {
         setProfile((prev) => ({ ...prev, ...snap.data() }));
       }
-    }, (err) => console.error('Profile snapshot error:', err));
+    }, (err) => console.error('Profile error:', err));
 
     const linksCol = collection(db, 'artifacts', appId, 'public', 'data', 'links');
     const unsubLinks = onSnapshot(linksCol, (snap) => {
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       items.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
       setLinks(items);
-    }, (err) => console.error('Links snapshot error:', err));
+    }, (err) => console.error('Links error:', err));
 
     const logsCol = collection(db, 'artifacts', appId, 'public', 'data', 'clickLogs');
     const unsubLogs = onSnapshot(logsCol, (snap) => {
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       items.sort((a, b) => new Date(b.time || 0) - new Date(a.time || 0));
       setClickLogs(items);
-    }, (err) => console.error('Click logs snapshot error:', err));
+    }, (err) => console.error('Logs error:', err));
 
     const wdCol = collection(db, 'artifacts', appId, 'public', 'data', 'withdrawals');
     const unsubWd = onSnapshot(wdCol, (snap) => {
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       items.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
       setWithdrawals(items);
-    }, (err) => console.error('Withdrawals snapshot error:', err));
+    }, (err) => console.error('Withdrawals error:', err));
 
     const usersCol = collection(db, 'artifacts', appId, 'public', 'data', 'users');
     const unsubUsers = onSnapshot(usersCol, (snap) => {
       setAdminUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    }, (err) => console.error('Users snapshot error:', err));
+    }, (err) => console.error('Users error:', err));
 
     return () => {
       unsubSettings(); unsubProfile(); unsubLinks(); unsubLogs(); unsubWd(); unsubUsers();
     };
   }, [user]);
 
-  const handleLocalAuthSubmit = (e) => {
+  const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
-    const cleanUsername = authInput.username.trim();
-    const cleanEmail = authInput.email.trim();
-    const cleanName = authInput.name.trim();
+    setAuthLoading(true);
+    try {
+      const cleanEmail = authInput.email.trim();
+      const cleanPassword = authInput.password;
+      const cleanUsername = authInput.username.trim();
+      const cleanName = authInput.name.trim();
 
-    if (authMode === 'signup' && !cleanName) {
-      return setAuthError('Please enter your full name.');
+      if (authMode === 'signup') {
+        if (!cleanName || !cleanUsername) {
+          setAuthLoading(false);
+          return setAuthError('Please enter your full name and username.');
+        }
+        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+        const uid = cred.user.uid;
+        const newProf = {
+          ...EMPTY_PROFILE,
+          uid,
+          name: cleanName,
+          firstName: cleanName.split(' ')[0],
+          lastName: cleanName.includes(' ') ? cleanName.split(' ').slice(1).join(' ') : '',
+          alias: cleanUsername,
+          email: cleanEmail,
+          referralCode: 'CP-' + cleanUsername.slice(0, 6).toUpperCase(),
+          createdAt: new Date().toISOString(),
+        };
+        await setDoc(doc(db, 'artifacts', appId, 'users', uid, 'profile', 'main'), newProf, { merge: true });
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', uid), {
+          uid,
+          name: cleanName,
+          alias: cleanUsername,
+          email: cleanEmail,
+          links: 0,
+          earnings: 0,
+          status: 'Active',
+        }, { merge: true });
+        showToast('Account created!');
+      } else {
+        await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+        showToast('Welcome back!');
+      }
+      setAuthInput({ name: '', username: '', email: '', password: '' });
+    } catch (err) {
+      setAuthError(err.message.replace('Firebase: ', ''));
+    } finally {
+      setAuthLoading(false);
     }
-    if (!cleanUsername) {
-      return setAuthError('Please enter your username.');
-    }
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      return setAuthError('Please enter a valid email address.');
-    }
-    if (!authInput.password || authInput.password.length < 4) {
-      return setAuthError('Password must be at least 4 characters.');
-    }
-
-    const uid = 'usr_' + Date.now();
-    const newProfile = {
-      ...EMPTY_PROFILE,
-      name: cleanName || cleanUsername,
-      firstName: cleanName ? cleanName.split(' ')[0] : cleanUsername,
-      lastName: cleanName && cleanName.includes(' ') ? cleanName.split(' ').slice(1).join(' ') : '',
-      alias: cleanUsername,
-      email: cleanEmail,
-      referralCode: 'CP-' + cleanUsername.slice(0, 6).toUpperCase(),
-    };
-    setProfile(newProfile);
-    setUser({ uid, email: cleanEmail, alias: cleanUsername });
-    setAuthInput({ name: '', username: '', email: '', password: '' });
-    showToast('Welcome, ' + cleanUsername + '!');
   };
 
   const formatMoney = useCallback((usdVal) => {
@@ -390,15 +380,17 @@ export default function App() {
     }
   }, [showToast]);
 
-  const chartData = useMemo(() => generateDailyChartData(globalCpm, links), [globalCpm, links]);
+  const myLinks = useMemo(() => links.filter(l => l.ownerUid === user?.uid), [links, user]);
+  const chartData = useMemo(() => generateDailyChartData(globalCpm, myLinks), [globalCpm, myLinks]);
 
   const stats = useMemo(() => {
-    const totalViews = links.reduce((sum, l) => sum + (Number(l.views) || 0), 0);
-    const totalEarnings = links.reduce((sum, l) => sum + (Number(l.earnings) || 0), 0);
+    const totalViews = myLinks.reduce((sum, l) => sum + (Number(l.views) || 0), 0);
+    const totalEarnings = myLinks.reduce((sum, l) => sum + (Number(l.earnings) || 0), 0);
     const referralEarnings = 0;
     const avgCpm = totalViews > 0 ? (totalEarnings / totalViews) * 1000 : globalCpm;
-    const pendingWd = withdrawals.filter(w => w.status === 'Pending' || w.status === 'Approved').reduce((s, w) => s + (Number(w.amount) || 0), 0);
-    const paidWd = withdrawals.filter(w => w.status === 'Paid').reduce((s, w) => s + (Number(w.amount) || 0), 0);
+    const myWd = withdrawals.filter(w => w.userId === user?.uid);
+    const pendingWd = myWd.filter(w => w.status === 'Pending' || w.status === 'Approved').reduce((s, w) => s + (Number(w.amount) || 0), 0);
+    const paidWd = myWd.filter(w => w.status === 'Paid').reduce((s, w) => s + (Number(w.amount) || 0), 0);
     const availableBalance = Math.max(0, totalEarnings + referralEarnings - pendingWd - paidWd);
     return {
       totalViews,
@@ -411,27 +403,23 @@ export default function App() {
       todayViews: totalViews,
       todayEarnings: totalEarnings,
     };
-  }, [links, withdrawals, globalCpm]);
+  }, [myLinks, withdrawals, globalCpm, user]);
 
-  const top10Links = useMemo(() => [...links].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 10), [links]);
-  const filteredLinks = useMemo(() => links.filter(l => {
+  const top10Links = useMemo(() => [...myLinks].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 10), [myLinks]);
+  const filteredLinks = useMemo(() => myLinks.filter(l => {
     const q = searchQuery.toLowerCase();
     const matchesSearch = (l.title || '').toLowerCase().includes(q) || (l.slug || '').toLowerCase().includes(q) || (l.originalUrl || '').toLowerCase().includes(q);
     const matchesStatus = statusFilter === 'All' || (statusFilter === 'Password-Protected' ? Boolean(l.password) : l.status === statusFilter);
     return matchesSearch && matchesStatus;
-  }), [links, searchQuery, statusFilter]);
+  }), [myLinks, searchQuery, statusFilter]);
   const flaggedLogs = useMemo(() => clickLogs.filter(l => l.status !== 'Valid'), [clickLogs]);
   const recentCreations = rateTimestamps.filter(ts => Date.now() - ts < 60000).length;
   const remainingRate = Math.max(0, RATE_LIMIT_MAX - recentCreations);
 
   const handleSignOut = async () => {
     try {
-      if (isCloudReady && auth) {
-        await signOut(auth);
-      } else {
-        setUser(null);
-        setProfile(EMPTY_PROFILE);
-      }
+      await signOut(auth);
+      setProfile(EMPTY_PROFILE);
       showToast('Signed out.');
     } catch (err) {
       console.error(err);
@@ -440,26 +428,23 @@ export default function App() {
 
   const handleCreateLink = async (e) => {
     e.preventDefault();
+    if (!user) return;
     const now = Date.now();
     const activeWindow = rateTimestamps.filter(ts => now - ts < 60000);
     if (activeWindow.length >= RATE_LIMIT_MAX) {
-      showToast('Rate limit hit: Max 5 links per minute.', 'error');
-      return;
+      return showToast('Rate limit hit: Max 5 links per minute.', 'error');
     }
     if (!shortenForm.url.trim()) {
-      showToast('Please paste a valid destination URL.', 'error');
-      return;
+      return showToast('Please paste a valid destination URL.', 'error');
     }
     const normalizedUrl = shortenForm.url.startsWith('http') ? shortenForm.url.trim() : 'https://' + shortenForm.url.trim();
     const slug = (shortenForm.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '') || Math.random().toString(36).slice(2, 8));
     if (links.some(l => l.slug === slug)) {
-      showToast('That custom slug is already taken.', 'error');
-      return;
+      return showToast('That custom slug is already taken.', 'error');
     }
     const newLink = {
-      id: 'lnk_' + Date.now(),
       slug,
-      shortUrl: 'https://chiggupay.vercel.app/r/' + slug,
+      shortUrl: window.location.origin + '/r/' + slug,
       originalUrl: normalizedUrl,
       title: shortenForm.title.trim() || 'Link /' + slug,
       views: 0,
@@ -468,22 +453,13 @@ export default function App() {
       status: 'Active',
       password: shortenForm.password.trim(),
       expiresAt: shortenForm.expiresAt,
-      ownerUid: user?.uid || 'local',
+      ownerUid: user.uid,
       createdAt: new Date().toISOString(),
     };
-    if (!isCloudReady || !db) {
-      setLinks(prev => [newLink, ...prev]);
-      setRateTimestamps([...activeWindow, now]);
-      setLastCreatedLink(newLink);
-      setShortenForm({ url: '', title: '', slug: '', expiresAt: '', password: '' });
-      showToast('Short link created!');
-      return;
-    }
     try {
-      const { id, ...rest } = newLink;
-      const ref = await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'links'), rest);
+      const ref = await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'links'), newLink);
       setRateTimestamps([...activeWindow, now]);
-      setLastCreatedLink({ id: ref.id, ...rest });
+      setLastCreatedLink({ id: ref.id, ...newLink });
       setShortenForm({ url: '', title: '', slug: '', expiresAt: '', password: '' });
       showToast('Short link saved to Cloud!');
     } catch (err) {
@@ -494,21 +470,11 @@ export default function App() {
 
   const handleToggleLinkStatus = async (link) => {
     const next = link.status === 'Active' ? 'Disabled' : 'Active';
-    if (!isCloudReady || !db) {
-      setLinks(prev => prev.map(l => l.id === link.id ? { ...l, status: next } : l));
-      showToast('Link marked ' + next + '.');
-      return;
-    }
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'links', link.id), { status: next });
     showToast('Link marked ' + next + '.');
   };
 
   const handleDeleteLink = async (id) => {
-    if (!isCloudReady || !db) {
-      setLinks(prev => prev.filter(l => l.id !== id));
-      showToast('Link deleted.', 'error');
-      return;
-    }
     await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'links', id));
     showToast('Link deleted from Cloud.', 'error');
   };
@@ -516,18 +482,12 @@ export default function App() {
   const handleSaveEditLink = async (e) => {
     e.preventDefault();
     if (!editingLink) return;
-    if (!isCloudReady || !db) {
-      setLinks(prev => prev.map(l => l.id === editingLink.id ? editingLink : l));
-      setEditingLink(null);
-      showToast('Destination URL updated!');
-      return;
-    }
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'links', editingLink.id), {
       title: editingLink.title,
       originalUrl: editingLink.originalUrl,
     });
     setEditingLink(null);
-    showToast('Destination URL updated in Cloud!');
+    showToast('Destination URL updated!');
   };
 
   const handleOpenTestLink = (link) => {
@@ -539,15 +499,28 @@ export default function App() {
     }, 800);
   };
 
-  const handleSimulateVerifiedClick = () => {
+  const handleSimulateVerifiedClick = async () => {
     if (!testModalLink) return;
     const perClickEarn = globalCpm / 1000;
-    setLinks(prev => prev.map(l => l.id === testModalLink.id
-      ? { ...l, views: (Number(l.views) || 0) + 1, earnings: Number(((Number(l.earnings) || 0) + perClickEarn).toFixed(4)) }
-      : l
-    ));
-    setTestModalLink(null);
-    showToast('+1 View & $' + perClickEarn.toFixed(4) + ' earned!');
+    try {
+      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'links', testModalLink.id), {
+        views: (Number(testModalLink.views) || 0) + 1,
+        earnings: Number(((Number(testModalLink.earnings) || 0) + perClickEarn).toFixed(4)),
+      });
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'clickLogs'), {
+        linkId: testModalLink.id,
+        slug: testModalLink.slug,
+        time: new Date().toISOString(),
+        country: 'IN (India)',
+        referrer: 'verified-test',
+        status: 'Valid',
+      });
+      showToast('+1 View & $' + perClickEarn.toFixed(4) + ' saved to Cloud!');
+    } catch (err) {
+      showToast('Failed to record click.', 'error');
+    } finally {
+      setTestModalLink(null);
+    }
   };
 
   const handleWithdrawSubmit = async (e) => {
@@ -558,52 +531,40 @@ export default function App() {
     if (amt < methodObj.minUsd) return showToast('Minimum withdrawal for ' + methodObj.name + ' is $' + methodObj.minUsd + '.', 'error');
     if (amt > stats.availableBalance) return showToast('Insufficient available balance.', 'error');
     if (!wdAccount.trim()) return showToast('Please enter a valid payout address/UPI ID.', 'error');
-    const newWd = {
-      id: 'wd_' + Date.now().toString().slice(-4),
-      userId: user?.uid || 'local',
-      date: new Date().toISOString(),
-      method: methodObj.name,
-      account: wdAccount.trim(),
-      amount: amt,
-      status: 'Pending',
-    };
-    if (!isCloudReady || !db) {
-      setWithdrawals(prev => [newWd, ...prev]);
+    try {
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'withdrawals'), {
+        userId: user.uid,
+        date: new Date().toISOString(),
+        method: methodObj.name,
+        account: wdAccount.trim(),
+        amount: amt,
+        status: 'Pending',
+      });
       setWdAmount('');
-      showToast('Withdrawal request submitted!');
-      return;
+      showToast('Withdrawal request saved!');
+    } catch (err) {
+      showToast('Failed to submit withdrawal.', 'error');
     }
-    await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'withdrawals'), newWd);
-    setWdAmount('');
-    showToast('Withdrawal request saved to Firestore!');
   };
 
   const handleSaveProfile = async () => {
-    if (!isCloudReady || !db || !user) {
-      showToast('Profile & payout settings saved!');
-      return;
-    }
+    if (!user) return;
     await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main'), profile, { merge: true });
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', user.uid), {
+      name: profile.name,
+      alias: profile.alias,
+      email: profile.email,
+    }, { merge: true });
     showToast('Profile & payout wallets saved to Cloud!');
   };
 
   const handleAdminPayoutStatus = async (id, status) => {
-    if (!isCloudReady || !db) {
-      setWithdrawals(prev => prev.map(w => w.id === id ? { ...w, status } : w));
-      showToast('Payout marked as ' + status + '.');
-      return;
-    }
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'withdrawals', id), { status });
     showToast('Payout marked as ' + status + '.');
   };
 
   const handleAdminToggleUser = async (u) => {
     const next = u.status === 'Active' ? 'Suspended' : 'Active';
-    if (!isCloudReady || !db) {
-      setAdminUsers(prev => prev.map(usr => usr.id === u.id ? { ...usr, status: next } : usr));
-      showToast('User account marked ' + next + '.');
-      return;
-    }
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', u.id), { status: next });
     showToast('User account marked ' + next + '.');
   };
@@ -612,17 +573,11 @@ export default function App() {
     e.preventDefault();
     const parsedCpm = parseFloat(cpmDraft);
     const nextCpm = !isNaN(parsedCpm) && parsedCpm > 0 ? parsedCpm : globalCpm;
-    setGlobalCpm(nextCpm);
-    setTier1Note(tier1Draft);
-    setAnnouncement(announcementDraft);
-    if (isCloudReady && db) {
-      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), {
-        globalCpm: nextCpm,
-        tier1Note: tier1Draft,
-        announcement: announcementDraft,
-      }, { merge: true });
-    }
-    showToast('Global CPM & Announcement updated!');
+    await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), {
+      globalCpm: nextCpm,
+      announcement: announcementDraft,
+    }, { merge: true });
+    showToast('Global CPM & Announcement saved to Cloud!');
   };
 
   if (!authReady) {
@@ -632,13 +587,12 @@ export default function App() {
           <div className="w-10 h-10 rounded-xl bg-[#0b44b4] text-white flex items-center justify-center mx-auto animate-pulse">
             <Link2 className="w-5 h-5" />
           </div>
-          <p className="text-xs font-bold text-slate-500">Loading ChigguPay...</p>
+          <p className="text-xs font-bold text-slate-500">Connecting to ChigguPay Cloud...</p>
         </div>
       </div>
     );
   }
 
-  // FRESH LOGIN / SIGN UP SCREEN
   if (!user) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-[#f4f7fc] via-white to-blue-50 flex items-center justify-center p-4 font-sans">
@@ -678,33 +632,38 @@ export default function App() {
             </div>
           )}
 
-          <form onSubmit={handleLocalAuthSubmit} className="space-y-3.5">
+          <form onSubmit={handleAuthSubmit} className="space-y-3.5">
             {authMode === 'signup' && (
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">Full Name</label>
-                <input
-                  type="text"
-                  placeholder="Enter your full name"
-                  value={authInput.name}
-                  onChange={e => setAuthInput({ ...authInput, name: e.target.value })}
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b44b4]/25"
-                />
-              </div>
+              <>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter your full name"
+                    value={authInput.name}
+                    onChange={e => setAuthInput({ ...authInput, name: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b44b4]/25"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">Username</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Choose your username"
+                    value={authInput.username}
+                    onChange={e => setAuthInput({ ...authInput, username: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b44b4]/25"
+                  />
+                </div>
+              </>
             )}
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">Username</label>
-              <input
-                type="text"
-                placeholder="Choose your username"
-                value={authInput.username}
-                onChange={e => setAuthInput({ ...authInput, username: e.target.value })}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b44b4]/25"
-              />
-            </div>
             <div>
               <label className="text-xs font-bold text-slate-600 block mb-1">Email Address</label>
               <input
                 type="email"
+                required
                 placeholder="you@example.com"
                 value={authInput.email}
                 onChange={e => setAuthInput({ ...authInput, email: e.target.value })}
@@ -715,7 +674,8 @@ export default function App() {
               <label className="text-xs font-bold text-slate-600 block mb-1">Password</label>
               <input
                 type="password"
-                placeholder="Enter password"
+                required
+                placeholder="Min 6 characters"
                 value={authInput.password}
                 onChange={e => setAuthInput({ ...authInput, password: e.target.value })}
                 className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b44b4]/25"
@@ -723,21 +683,22 @@ export default function App() {
             </div>
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-[#0b44b4] hover:bg-[#093691] text-white font-bold text-sm shadow-md shadow-[#0b44b4]/20 cursor-pointer"
+              disabled={authLoading}
+              className="w-full py-3 rounded-xl bg-[#0b44b4] hover:bg-[#093691] text-white font-bold text-sm shadow-md shadow-[#0b44b4]/20 cursor-pointer disabled:opacity-60"
             >
-              {authMode === 'login' ? 'Sign In' : 'Create Account'}
+              {authLoading ? 'Please wait...' : (authMode === 'login' ? 'Sign In' : 'Create Account')}
             </button>
           </form>
 
           <p className="text-center text-[11px] text-slate-400">
-            Flat <strong>$9.00 CPM</strong> • Instant UPI & Crypto Payouts
+            Flat <strong>$9.00 CPM</strong> • Powered by Firebase Cloud
           </p>
         </div>
       </div>
     );
   }
 
-  const displayUsername = profile.alias || user.alias || 'User';
+  const displayUsername = profile.alias || (user.email ? user.email.split('@')[0] : 'User');
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: BarChart3, color: 'text-indigo-500' },
@@ -785,7 +746,7 @@ export default function App() {
               <span className="w-4 h-4 rounded-full bg-emerald-500 border-2 border-white absolute bottom-1 right-1" />
             </div>
             <div className="mt-3 text-base font-bold text-[#0b44b4] truncate max-w-full">{displayUsername}</div>
-            <div className="text-[11px] font-semibold text-slate-400">{profile.email || user.email}</div>
+            <div className="text-[11px] font-semibold text-slate-400 truncate max-w-full">{user.email}</div>
           </div>
           <nav className="flex-1 overflow-y-auto p-4 space-y-1.5">
             {navItems.map(item => {
@@ -880,7 +841,7 @@ export default function App() {
                       <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
                   </div>
-                  <div className="mt-2 sm:mt-3 text-[11px] sm:text-xs text-slate-400 truncate">30-December</div>
+                  <div className="mt-2 sm:mt-3 text-[11px] sm:text-xs text-slate-400 truncate">Live Cloud</div>
                 </div>
 
                 <div className="bg-white rounded-2xl p-3 sm:p-4 shadow-sm border border-slate-100 min-w-0 overflow-hidden">
@@ -893,7 +854,7 @@ export default function App() {
                       <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
                   </div>
-                  <div className="mt-2 sm:mt-3 text-[11px] sm:text-xs text-slate-400 truncate">30-December</div>
+                  <div className="mt-2 sm:mt-3 text-[11px] sm:text-xs text-slate-400 truncate">Live Cloud</div>
                 </div>
 
                 <div className="bg-white rounded-2xl p-3 sm:p-4 shadow-sm border border-slate-100 min-w-0 overflow-hidden">
@@ -906,7 +867,7 @@ export default function App() {
                       <Users className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
                   </div>
-                  <div className="mt-2 sm:mt-3 text-[11px] sm:text-xs text-slate-400 truncate">30-December</div>
+                  <div className="mt-2 sm:mt-3 text-[11px] sm:text-xs text-slate-400 truncate">Live Cloud</div>
                 </div>
 
                 <div className="bg-white rounded-2xl p-3 sm:p-4 shadow-sm border border-slate-100 min-w-0 overflow-hidden">
@@ -1116,10 +1077,10 @@ export default function App() {
                       <tr><th className="py-2.5 px-3">Date</th><th className="py-2.5 px-3">Method</th><th className="py-2.5 px-3">Amount</th><th className="py-2.5 px-3">Status</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {withdrawals.length === 0 ? (
+                      {withdrawals.filter(w => w.userId === user.uid).length === 0 ? (
                         <tr><td colSpan={4} className="py-6 text-center text-slate-400">No withdrawals yet.</td></tr>
                       ) : (
-                        withdrawals.map(w => (
+                        withdrawals.filter(w => w.userId === user.uid).map(w => (
                           <tr key={w.id}>
                             <td className="py-2.5 px-3 whitespace-nowrap">{formatIST(w.date)}</td>
                             <td className="py-2.5 px-3">{w.method}</td>
@@ -1208,7 +1169,7 @@ export default function App() {
                 </form>
               </div>
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-                <div className="p-4 border-b border-slate-100 font-bold text-slate-900">Payout Approval Queue</div>
+                <div className="p-4 border-b border-slate-100 font-bold text-slate-900">All Payout Requests</div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-slate-50 text-slate-500">
@@ -1235,20 +1196,20 @@ export default function App() {
                 </div>
               </div>
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-                <div className="p-4 border-b border-slate-100 font-bold text-slate-900">Registered Creators</div>
+                <div className="p-4 border-b border-slate-100 font-bold text-slate-900">Registered Creators ({adminUsers.length})</div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-slate-50 text-slate-500">
-                      <tr><th className="py-2.5 px-3">Creator</th><th className="py-2.5 px-3">Earnings</th><th className="py-2.5 px-3">Status</th><th className="py-2.5 px-3 text-right">Action</th></tr>
+                      <tr><th className="py-2.5 px-3">Creator</th><th className="py-2.5 px-3">Email</th><th className="py-2.5 px-3">Status</th><th className="py-2.5 px-3 text-right">Action</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {adminUsers.length === 0 ? (
-                        <tr><td colSpan={4} className="py-6 text-center text-slate-400">No external users registered yet.</td></tr>
+                        <tr><td colSpan={4} className="py-6 text-center text-slate-400">No users registered yet.</td></tr>
                       ) : (
                         adminUsers.map(u => (
                           <tr key={u.id}>
                             <td className="py-2.5 px-3 font-bold">{u.alias}</td>
-                            <td className="py-2.5 px-3">{formatMoney(u.earnings)}</td>
+                            <td className="py-2.5 px-3 text-slate-500">{u.email}</td>
                             <td className="py-2.5 px-3"><StatusBadge status={u.status} /></td>
                             <td className="py-2.5 px-3 text-right">
                               <button onClick={() => handleAdminToggleUser(u)} className="px-2.5 py-1 rounded bg-slate-100 font-bold cursor-pointer">{u.status === 'Active' ? 'Suspend' : 'Activate'}</button>
