@@ -1,11 +1,10 @@
-```react
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Link2, BarChart3, Wallet, User, ShieldAlert, Settings, LogOut,
   Menu, X, Copy, QrCode, ExternalLink, Search,
-  Trash2, Edit3, Power, Lock, Calendar, AlertTriangle,
+  Trash2, Edit3, Power, Lock,
   TrendingUp, Eye, DollarSign, Users,
-  RefreshCw, ShieldCheck, Clock,
+  ShieldCheck, Clock,
   CreditCard, Sparkles, CheckCircle2, XCircle, Play, Database
 } from 'lucide-react';
 import {
@@ -13,18 +12,13 @@ import {
 } from 'recharts';
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged,
-  signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  sendPasswordResetEmail, signOut
+  getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut
 } from 'firebase/auth';
 import {
   getFirestore, doc, setDoc, updateDoc, deleteDoc,
   onSnapshot, collection, addDoc
 } from 'firebase/firestore';
 
-// ---------------------------------------------------------------------------
-// FIREBASE INITIALIZATION (WITH SAFE PREVIEW FALLBACK)
-// ---------------------------------------------------------------------------
 const hasFirebaseConfig = typeof __firebase_config !== 'undefined' && __firebase_config;
 let app = null;
 let auth = null;
@@ -46,9 +40,6 @@ if (hasFirebaseConfig) {
 const isCloudReady = Boolean(auth && db);
 const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
 
-// ---------------------------------------------------------------------------
-// CONSTANTS & SEED DATA (Asia/Kolkata IST)
-// ---------------------------------------------------------------------------
 const USD_TO_INR = 84.5;
 
 const PAYOUT_METHODS = [
@@ -76,25 +67,28 @@ const formatIST = (dateInput) => {
   }
 };
 
-const generateDailyChartData = (cpmBase = 4.2) => {
+const generateDailyChartData = (cpmBase = 4.2, links = []) => {
   const days = [];
   const now = new Date('2026-12-30T08:15:00+05:30');
-  const pattern = [
-    { views: 1420, validRatio: 0.94 },
-    { views: 1680, validRatio: 0.95 },
-    { views: 1290, validRatio: 0.92 },
-    { views: 2150, validRatio: 0.96 },
-    { views: 2490, validRatio: 0.93 },
-    { views: 1980, validRatio: 0.95 },
-    { views: 2840, validRatio: 0.97 },
-    { views: 3120, validRatio: 0.94 },
-    { views: 2760, validRatio: 0.96 },
-    { views: 3480, validRatio: 0.95 },
-    { views: 3890, validRatio: 0.93 },
-    { views: 4120, validRatio: 0.96 },
-    { views: 3650, validRatio: 0.95 },
-    { views: 4580, validRatio: 0.97 },
-  ];
+  const totalsByDate = {};
+
+  links.forEach((l) => {
+    const views = Number(l.views) || 0;
+    const earnings = Number(l.earnings) || 0;
+    if (views === 0 && earnings === 0) return;
+    const d = l.createdAt ? new Date(l.createdAt) : now;
+    const key = d.toLocaleDateString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+    });
+    if (!totalsByDate[key]) {
+      totalsByDate[key] = { views: 0, earnings: 0 };
+    }
+    totalsByDate[key].views += views;
+    totalsByDate[key].earnings += earnings;
+  });
+
   for (let i = 13; i >= 0; i--) {
     const d = new Date(now);
     d.setDate(now.getDate() - i);
@@ -103,10 +97,14 @@ const generateDailyChartData = (cpmBase = 4.2) => {
       day: '2-digit',
       month: 'short',
     });
-    const p = pattern[13 - i];
-    const validViews = Math.round(p.views * p.validRatio);
-    const earnings = Number(((validViews / 1000) * cpmBase).toFixed(2));
-    days.push({ date: label, views: p.views, validViews, earnings, cpm: cpmBase });
+    const entry = totalsByDate[label] || { views: 0, earnings: 0 };
+    days.push({
+      date: label,
+      views: entry.views,
+      validViews: entry.views,
+      earnings: Number(entry.earnings.toFixed(4)),
+      cpm: entry.views > 0 ? Number(((entry.earnings / entry.views) * 1000).toFixed(4)) : cpmBase,
+    });
   }
   return days;
 };
@@ -151,9 +149,6 @@ const INITIAL_ADMIN_USERS = [
   { id: 'usr_5', name: 'Neha Patel', alias: 'neha_edits', email: 'neha@chiggupay.com', links: 19, earnings: 428.75, fraudScore: 11, status: 'Active' },
 ];
 
-// ---------------------------------------------------------------------------
-// HELPER COMPONENTS
-// ---------------------------------------------------------------------------
 const StatusBadge = ({ status }) => {
   const styles = {
     Active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -170,16 +165,17 @@ const StatusBadge = ({ status }) => {
     'Self-Click': 'bg-amber-50 text-amber-700 border-amber-200',
     Banned: 'bg-slate-900 text-white border-slate-900',
   };
+  const dotColor =
+    status === 'Active' || status === 'Valid' || status === 'Paid' ? 'bg-emerald-500' :
+    status === 'Pending' || status === 'Self-Click' ? 'bg-amber-500' :
+    status === 'Approved' ? 'bg-blue-500' :
+    status === 'VPN/Proxy' ? 'bg-purple-500' :
+    status === 'Rejected' || status === 'Suspended' || status === 'Bot Suspected' ? 'bg-red-500' :
+    'bg-slate-400';
+
   return (
-    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${styles[status] || styles.Disabled}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${
-        status === 'Active' || status === 'Valid' || status === 'Paid' ? 'bg-emerald-500' :
-        status === 'Pending' || status === 'Self-Click' ? 'bg-amber-500' :
-        status === 'Approved' ? 'bg-blue-500' :
-        status === 'VPN/Proxy' ? 'bg-purple-500' :
-        status === 'Rejected' || status === 'Suspended' || status === 'Bot Suspected' ? 'bg-red-500' :
-        'bg-slate-400'
-      }`} />
+    <span className={'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ' + (styles[status] || styles.Disabled)}>
+      <span className={'w-1.5 h-1.5 rounded-full ' + dotColor} />
       {status}
     </span>
   );
@@ -215,7 +211,7 @@ const QrPreviewSVG = ({ value = 'https://rdlnk.gg/demo' }) => {
 
   return (
     <div className="bg-white p-3 rounded-2xl border-2 border-slate-100 shadow-inner inline-block">
-      <svg width="160" height="160" viewBox={`0 0 ${size} ${size}`} className="rounded-md">
+      <svg width="160" height="160" viewBox={'0 0 ' + size + ' ' + size} className="rounded-md">
         <rect width={size} height={size} fill="#FFFFFF" />
         {cells.map((cell, idx) => (
           <rect key={idx} x={cell.c} y={cell.r} width="0.92" height="0.92" rx="0.15" fill="#0F172A" />
@@ -225,9 +221,6 @@ const QrPreviewSVG = ({ value = 'https://rdlnk.gg/demo' }) => {
   );
 };
 
-// ---------------------------------------------------------------------------
-// MAIN APPLICATION COMPONENT
-// ---------------------------------------------------------------------------
 export default function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -245,7 +238,7 @@ export default function App() {
 
   const [globalCpm, setGlobalCpm] = useState(4.20);
   const [tier1Note, setTier1Note] = useState('Tier-1 (US/UK/CA): $8.50 CPM • India (IN): $3.80 CPM');
-  const [announcement, setAnnouncement] = useState('🚀 Welcome to ChigguPay! Connect & monetize your links in real time.');
+  const [announcement, setAnnouncement] = useState('Welcome to ChigguPay! Connect & monetize your links in real time.');
   const [announcementDraft, setAnnouncementDraft] = useState(announcement);
   const [cpmDraft, setCpmDraft] = useState(globalCpm);
   const [tier1Draft, setTier1Draft] = useState(tier1Note);
@@ -387,8 +380,8 @@ export default function App() {
 
   const formatMoney = useCallback((usdVal) => {
     const num = Number(usdVal) || 0;
-    if (currency === 'INR') return `₹${(num * USD_TO_INR).toFixed(2)}`;
-    return `$${num.toFixed(4)}`;
+    if (currency === 'INR') return '₹' + (num * USD_TO_INR).toFixed(2);
+    return '$' + num.toFixed(4);
   }, [currency]);
 
   const copyText = useCallback((text, msg = 'Copied!') => {
@@ -407,7 +400,7 @@ export default function App() {
       setAdminUsers(INITIAL_ADMIN_USERS);
       setGlobalCpm(4.20);
       setCpmDraft(4.20);
-      showToast('Demo data loaded in local preview mode!');
+      showToast('Demo data loaded!');
       return;
     }
     setSeeding(true);
@@ -437,7 +430,7 @@ export default function App() {
     }
   };
 
-  const chartData = useMemo(() => generateDailyChartData(globalCpm), [globalCpm]);
+  const chartData = useMemo(() => generateDailyChartData(globalCpm, links), [globalCpm, links]);
 
   const stats = useMemo(() => {
     const totalViews = links.reduce((sum, l) => sum + (Number(l.views) || 0), 0);
@@ -496,18 +489,18 @@ export default function App() {
       showToast('Please paste a valid destination URL.', 'error');
       return;
     }
-    const normalizedUrl = shortenForm.url.startsWith('http') ? shortenForm.url.trim() : `https://${shortenForm.url.trim()}`;
+    const normalizedUrl = shortenForm.url.startsWith('http') ? shortenForm.url.trim() : 'https://' + shortenForm.url.trim();
     const slug = (shortenForm.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '') || Math.random().toString(36).slice(2, 8));
     if (links.some(l => l.slug === slug)) {
       showToast('That custom slug is already taken.', 'error');
       return;
     }
     const newLink = {
-      id: `lnk_${Date.now()}`,
+      id: 'lnk_' + Date.now(),
       slug,
-      shortUrl: `https://rdlnk.gg/${slug}`,
+      shortUrl: 'https://rdlnk.gg/' + slug,
       originalUrl: normalizedUrl,
-      title: shortenForm.title.trim() || `Link /${slug}`,
+      title: shortenForm.title.trim() || 'Link /' + slug,
       views: 0,
       earnings: 0,
       cpm: globalCpm,
@@ -542,11 +535,11 @@ export default function App() {
     const next = link.status === 'Active' ? 'Disabled' : 'Active';
     if (!isCloudReady || !db) {
       setLinks(prev => prev.map(l => l.id === link.id ? { ...l, status: next } : l));
-      showToast(`Link marked ${next}.`);
+      showToast('Link marked ' + next + '.');
       return;
     }
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'links', link.id), { status: next });
-    showToast(`Link marked ${next}.`);
+    showToast('Link marked ' + next + '.');
   };
 
   const handleDeleteLink = async (id) => {
@@ -590,11 +583,11 @@ export default function App() {
     const methodObj = PAYOUT_METHODS.find(m => m.id === wdMethod);
     const amt = parseFloat(wdAmount);
     if (!amt || isNaN(amt)) return showToast('Enter a valid withdrawal amount.', 'error');
-    if (amt < methodObj.minUsd) return showToast(`Minimum withdrawal for ${methodObj.name} is $${methodObj.minUsd}.`, 'error');
+    if (amt < methodObj.minUsd) return showToast('Minimum withdrawal for ' + methodObj.name + ' is $' + methodObj.minUsd + '.', 'error');
     if (amt > stats.availableBalance) return showToast('Insufficient available balance.', 'error');
     if (!wdAccount.trim()) return showToast('Please enter a valid payout address/UPI ID.', 'error');
     const newWd = {
-      id: `wd_${Date.now().toString().slice(-4)}`,
+      id: 'wd_' + Date.now().toString().slice(-4),
       userId: user?.uid || 'demo-user-01',
       date: new Date().toISOString(),
       method: methodObj.name,
@@ -625,32 +618,22 @@ export default function App() {
   const handleAdminPayoutStatus = async (id, status) => {
     if (!isCloudReady || !db) {
       setWithdrawals(prev => prev.map(w => w.id === id ? { ...w, status } : w));
-      showToast(`Payout marked as ${status}.`);
+      showToast('Payout marked as ' + status + '.');
       return;
     }
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'withdrawals', id), { status });
-    showToast(`Payout marked as ${status}.`);
-  };
-
-  const handleAdminFlagAction = async (logId, newStatus) => {
-    if (!isCloudReady || !db) {
-      setClickLogs(prev => prev.map(l => l.id === logId ? { ...l, status: newStatus } : l));
-      showToast(`Flagged log updated to ${newStatus}.`);
-      return;
-    }
-    await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'clickLogs', logId), { status: newStatus });
-    showToast(`Flagged log updated to ${newStatus}.`);
+    showToast('Payout marked as ' + status + '.');
   };
 
   const handleAdminToggleUser = async (u) => {
     const next = u.status === 'Active' ? 'Suspended' : 'Active';
     if (!isCloudReady || !db) {
       setAdminUsers(prev => prev.map(usr => usr.id === u.id ? { ...usr, status: next } : usr));
-      showToast(`User account marked ${next}.`);
+      showToast('User account marked ' + next + '.');
       return;
     }
     await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'users', u.id), { status: next });
-    showToast(`User account marked ${next}.`);
+    showToast('User account marked ' + next + '.');
   };
 
   const handleSaveGlobalSettings = async (e) => {
@@ -693,14 +676,18 @@ export default function App() {
     { id: 'admin', label: 'Support', icon: ShieldAlert, color: 'text-rose-500' },
   ];
 
+  const toastClasses = toast && toast.type === 'error'
+    ? 'bg-red-600 text-white border-red-500'
+    : 'bg-slate-900 text-white border-slate-800';
+
+  const sidebarClasses = mobileMenuOpen
+    ? 'translate-x-0'
+    : '-translate-x-full lg:translate-x-0';
+
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#f4f7fc] text-slate-900 flex font-sans selection:bg-[#0b44b4] selection:text-white">
       {toast && (
-        <div className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:bottom-5 z-[100] flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold transition-all ${
-          toast.type === 'error'
-            ? 'bg-red-600 text-white border-red-500'
-            : 'bg-slate-900 text-white border-slate-800'
-        }`}>
+        <div className={'fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:bottom-5 z-[100] flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold transition-all ' + toastClasses}>
           {toast.type === 'error' ? <XCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
           <span className="truncate">{toast.message}</span>
         </div>
@@ -710,9 +697,7 @@ export default function App() {
         <div className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-xs lg:hidden" onClick={() => setMobileMenuOpen(false)} />
       )}
 
-      <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-72 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 ${
-        mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-      }`}>
+      <aside className={'fixed lg:sticky top-0 left-0 z-50 h-screen w-72 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 ' + sidebarClasses}>
         <div className="flex flex-col flex-1 min-h-0">
           <div className="flex justify-end p-3 lg:hidden">
             <button onClick={() => setMobileMenuOpen(false)} className="p-1.5 rounded-full border border-slate-200 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Close menu">
@@ -737,11 +722,9 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }}
-                  className={`w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[15px] font-medium transition-all cursor-pointer ${
-                    isActive ? 'bg-[#0b44b4]/10 text-[#0b44b4] font-bold' : 'text-slate-700 hover:bg-slate-50'
-                  }`}
+                  className={'w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[15px] font-medium transition-all cursor-pointer ' + (isActive ? 'bg-[#0b44b4]/10 text-[#0b44b4] font-bold' : 'text-slate-700 hover:bg-slate-50')}
                 >
-                  <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-[#0b44b4]' : item.color}`} />
+                  <Icon className={'w-5 h-5 shrink-0 ' + (isActive ? 'text-[#0b44b4]' : item.color)} />
                   <span className="truncate flex-1 text-left">{item.label}</span>
                 </button>
               );
@@ -817,7 +800,7 @@ export default function App() {
               </div>
 
               <div className="bg-[#0b44b4] text-white rounded-2xl py-2.5 px-4 text-center font-semibold text-xs sm:text-sm shadow-sm">
-                Today's report &nbsp;/&nbsp; 30 December 08:15 AM
+                Today's report / 30 December 08:15 AM
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 sm:gap-4 w-full">
@@ -879,7 +862,7 @@ export default function App() {
               </div>
 
               <div className="bg-[#0b44b4] text-white rounded-2xl py-2.5 px-4 text-center font-semibold text-xs sm:text-sm shadow-sm">
-                This month's report &nbsp;/&nbsp; December-2026
+                This month's report / December-2026
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 sm:gap-4 w-full">
@@ -970,7 +953,7 @@ export default function App() {
               <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-100">
                 <div className="flex items-center justify-between mb-4">
                   <h4 className="font-bold text-[#0b44b4]">Statistics</h4>
-                  <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100 text-[#0b44b4]">December 2026 ⌄</span>
+                  <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100 text-[#0b44b4]">December 2026</span>
                 </div>
                 <div className="h-60 sm:h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
@@ -1077,7 +1060,7 @@ export default function App() {
                 </div>
                 <div className="flex gap-1.5 overflow-x-auto pb-1 sm:pb-0">
                   {['All', 'Active', 'Disabled', 'Expired'].map(st => (
-                    <button key={st} onClick={() => setStatusFilter(st)} className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border cursor-pointer ${statusFilter === st ? 'bg-[#0b44b4] text-white border-[#0b44b4]' : 'bg-white text-slate-600 border-slate-200'}`}>{st}</button>
+                    <button key={st} onClick={() => setStatusFilter(st)} className={'px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border cursor-pointer ' + (statusFilter === st ? 'bg-[#0b44b4] text-white border-[#0b44b4]' : 'bg-white text-slate-600 border-slate-200')}>{st}</button>
                   ))}
                 </div>
               </div>
@@ -1345,4 +1328,3 @@ export default function App() {
     </div>
   );
 }
-```
