@@ -1,3 +1,4 @@
+```react
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Link2, BarChart3, Wallet, User, ShieldAlert, Settings, LogOut,
@@ -296,10 +297,10 @@ export default function App() {
   useEffect(() => {
     if (!isCloudReady) {
       setUser({ uid: 'demo-user-01', email: 'chirag@chiggupay.com', isAnonymous: false });
-      setLinks(INITIAL_LINKS);
-      setClickLogs(INITIAL_CLICK_LOGS);
-      setWithdrawals(INITIAL_WITHDRAWALS);
-      setAdminUsers(INITIAL_ADMIN_USERS);
+      setLinks([]);
+      setClickLogs([]);
+      setWithdrawals([]);
+      setAdminUsers([]);
       setAuthReady(true);
       return;
     }
@@ -1344,3 +1345,4 @@ export default function App() {
     </div>
   );
 }
+```
