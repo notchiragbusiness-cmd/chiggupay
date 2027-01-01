@@ -1,17 +1,21 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Link2, BarChart3, Wallet, ShieldAlert, Menu, X
+  Link2, BarChart3, Wallet, User, ShieldAlert, Settings, LogOut,
+  Menu, X, Copy, QrCode, ExternalLink, Search, Trash2, Edit3, Power,
+  Lock, Calendar, AlertTriangle, TrendingUp, Eye, DollarSign, Users,
+  RefreshCw, ShieldCheck, Clock, CreditCard, Sparkles, CheckCircle2,
+  XCircle, Play, Database
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip
 } from 'recharts';
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged
+  getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut
 } from 'firebase/auth';
 import {
-  getFirestore, doc, updateDoc, onSnapshot, collection,
-  addDoc, getDocs, query, where, increment
+  getFirestore, doc, setDoc, updateDoc, deleteDoc,
+  onSnapshot, collection, addDoc, getDocs, query, where, increment
 } from 'firebase/firestore';
 
 // ---------------------------------------------------------------------------
@@ -38,9 +42,37 @@ if (hasFirebaseConfig) {
 const isCloudReady = Boolean(auth && db);
 const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
 
+// ---------------------------------------------------------------------------
+// CONSTANTS
+// ---------------------------------------------------------------------------
 const USD_TO_INR = 84.5;
 const MONETAG_SMARTLINK = 'https://uplcm.com/4/12210662';
 const DEFAULT_CPM = 9.0;
+
+const PAYOUT_METHODS = [
+  { id: 'upi', name: 'UPI', minUsd: 4, minLabel: '$4.0000', placeholder: '8607451008@mbk', badge: 'Instant' },
+  { id: 'binance', name: 'Binance', minUsd: 12, minLabel: '$12.0000', placeholder: 'Binance id with name', badge: 'Zero Fee' },
+  { id: 'usdt_trc20', name: 'USDT (Only trc20)', minUsd: 15, minLabel: '$15.0000', placeholder: 'USDT (Only trc20 address)', badge: 'Popular' },
+  { id: 'usdt_bep20', name: 'USDT (Only BEP20)', minUsd: 15, minLabel: '$15.0000', placeholder: 'USDT (Only BEP20 address)', badge: 'Low Gas' },
+  { id: 'ltc', name: 'LiteCoin', minUsd: 15, minLabel: '$15.0000', placeholder: 'LTC OR BEP20 address', badge: 'Fast' },
+  { id: 'trx', name: 'TRX', minUsd: 15, minLabel: '$15.0000', placeholder: 'TRC20 Address', badge: 'Fast' },
+];
+
+const formatIST = (dateInput) => {
+  try {
+    const d = dateInput ? new Date(dateInput) : new Date();
+    return d.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }) + ' IST';
+  } catch {
+    return 'Today IST';
+  }
+};
 
 const generateDailyChartData = (cpmBase = 9.0, links = []) => {
   const days = [];
@@ -82,6 +114,69 @@ const generateDailyChartData = (cpmBase = 9.0, links = []) => {
   return days;
 };
 
+const StatusBadge = ({ status }) => {
+  const styles = {
+    Active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    Valid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    Paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    Approved: 'bg-blue-50 text-blue-700 border-blue-200',
+    Pending: 'bg-amber-50 text-amber-700 border-amber-200',
+    Disabled: 'bg-slate-100 text-slate-600 border-slate-200',
+    Expired: 'bg-orange-50 text-orange-700 border-orange-200',
+    Rejected: 'bg-red-50 text-red-700 border-red-200',
+    Suspended: 'bg-red-50 text-red-700 border-red-200',
+    'VPN/Proxy': 'bg-purple-50 text-purple-700 border-purple-200',
+    'Bot Suspected': 'bg-red-50 text-red-700 border-red-200',
+    'Self-Click': 'bg-amber-50 text-amber-700 border-amber-200',
+    Banned: 'bg-slate-900 text-white border-slate-900',
+  };
+  return (
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${styles[status] || styles.Disabled}`}>
+      <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" />
+      {status}
+    </span>
+  );
+};
+
+const QrPreviewSVG = ({ value = 'https://chiggupay.vercel.app' }) => {
+  const size = 15;
+  const cells = useMemo(() => {
+    let hash = 0;
+    for (let i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) % 999999;
+    const grid = [];
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const isFinder = (r < 4 && c < 4) || (r < 4 && c >= size - 4) || (r >= size - 4 && c < 4);
+        const isFinderInner =
+          ((r === 1 || r === 2) && (c === 1 || c === 2)) ||
+          ((r === 1 || r === 2) && (c === size - 3 || c === size - 2)) ||
+          ((r === size - 3 || r === size - 2) && (c === 1 || c === 2));
+        const isBorder =
+          (r === 0 && c < 4) || (r === 3 && c < 4) || (c === 0 && r < 4) || (c === 3 && r < 4) ||
+          (r === 0 && c >= size - 4) || (r === 3 && c >= size - 4) || (c === size - 4 && r < 4) || (c === size - 1 && r < 4) ||
+          (r === size - 4 && c < 4) || (r === size - 1 && c < 4) || (c === 0 && r >= size - 4) || (c === 3 && r >= size - 4);
+        const pseudo = ((hash + r * 17 + c * 31 + r * c * 7) % 10) > 4;
+        if (isBorder || isFinderInner || (!isFinder && pseudo)) grid.push({ r, c });
+      }
+    }
+    return grid;
+  }, [value]);
+
+  return (
+    <div className="bg-white p-3 rounded-2xl border-2 border-slate-100 shadow-inner inline-block">
+      <svg width="160" height="160" viewBox={`0 0 ${size} ${size}`} className="rounded-md">
+        <rect width={size} height={size} fill="#FFFFFF" />
+        {cells.map((cell, idx) => (
+          <rect key={idx} x={cell.c} y={cell.r} width="0.92" height="0.92" rx="0.15" fill="#0F172A" />
+        ))}
+      </svg>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// MAIN APPLICATION COMPONENT
+// ---------------------------------------------------------------------------
 export default function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -92,14 +187,54 @@ export default function App() {
   const [toast, setToast] = useState(null);
 
   const [links, setLinks] = useState([]);
+  const [clickLogs, setClickLogs] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
   const [adminUsers, setAdminUsers] = useState([]);
+
   const [globalCpm, setGlobalCpm] = useState(DEFAULT_CPM);
+  const [tier1Note, setTier1Note] = useState('Tier-1 (US/UK/CA): $10.00 CPM • India (IN): $9.00 CPM');
+  const [announcement, setAnnouncement] = useState('Welcome to ChigguPay! Shorten links & earn $9.00 CPM.');
+  const [announcementDraft, setAnnouncementDraft] = useState(announcement);
+  const [cpmDraft, setCpmDraft] = useState(globalCpm);
+  const [tier1Draft, setTier1Draft] = useState(tier1Note);
+
+  const [profile, setProfile] = useState({
+    name: 'Notchiragofficial',
+    firstName: 'CHIRAG',
+    lastName: 'CHIRAG',
+    address1: 'Indian Shahbad Markanda',
+    address2: 'Haryana Kurukshetra',
+    city: 'Shahbad Markanda',
+    state: 'Haryana',
+    zip: '136135',
+    country: 'India',
+    phone: '8607451008',
+    alias: 'Notchiragofficial',
+    email: 'chirag@chiggupay.com',
+    wallets: {
+      upi: '8607451008@mbk',
+      binance: '',
+      usdt_trc20: '',
+      usdt_bep20: '',
+      ltc: '',
+      trx: '',
+    },
+  });
 
   const [shortenForm, setShortenForm] = useState({ url: '', title: '', slug: '', expiresAt: '', password: '' });
   const [lastCreatedLink, setLastCreatedLink] = useState(null);
   const [rateTimestamps, setRateTimestamps] = useState([]);
   const RATE_LIMIT_MAX = 5;
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [editingLink, setEditingLink] = useState(null);
+  const [logsModalLink, setLogsModalLink] = useState(null);
+  const [qrModalLink, setQrModalLink] = useState(null);
+
+  const [wdMethod, setWdMethod] = useState('upi');
+  const [wdAmount, setWdAmount] = useState('');
+  const [wdAccount, setWdAccount] = useState('');
 
   // ---------------- 4-STEP MONETAG REDIRECT HANDLER (/r/:slug) ----------------
   const redirectSlug = useMemo(() => {
@@ -159,7 +294,6 @@ export default function App() {
   }, [redirectSlug, redirectState.link, redirectState.countdown, redirectState.step]);
 
   const handleNextStep = () => {
-    // Open Monetag Smartlink in new tab on Step 1 & Step 3
     if (redirectState.step === 1 || redirectState.step === 3) {
       window.open(MONETAG_SMARTLINK, '_blank', 'noopener,noreferrer');
     }
@@ -222,6 +356,10 @@ export default function App() {
     return () => unsub();
   }, []);
 
+  useEffect(() => {
+    setWdAccount(profile.wallets?.[wdMethod] || '');
+  }, [wdMethod, profile.wallets]);
+
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3200);
@@ -230,14 +368,25 @@ export default function App() {
   useEffect(() => {
     if (!user || !isCloudReady) return;
     const unsubSettings = onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), (snap) => {
-      if (snap.exists() && typeof snap.data().globalCpm === 'number') {
-        setGlobalCpm(snap.data().globalCpm);
+      if (snap.exists()) {
+        const d = snap.data();
+        if (typeof d.globalCpm === 'number') { setGlobalCpm(d.globalCpm); setCpmDraft(d.globalCpm); }
+        if (d.tier1Note !== undefined) { setTier1Note(d.tier1Note); setTier1Draft(d.tier1Note); }
+        if (d.announcement !== undefined) { setAnnouncement(d.announcement); setAnnouncementDraft(d.announcement); }
       }
+    });
+    const unsubProfile = onSnapshot(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main'), (snap) => {
+      if (snap.exists()) setProfile((p) => ({ ...p, ...snap.data() }));
     });
     const unsubLinks = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'links'), (snap) => {
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       items.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
       setLinks(items);
+    });
+    const unsubLogs = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'clickLogs'), (snap) => {
+      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      items.sort((a, b) => new Date(b.time || 0) - new Date(a.time || 0));
+      setClickLogs(items);
     });
     const unsubWd = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'withdrawals'), (snap) => {
       const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -247,7 +396,7 @@ export default function App() {
     const unsubUsers = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'users'), (snap) => {
       setAdminUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
-    return () => { unsubSettings(); unsubLinks(); unsubWd(); unsubUsers(); };
+    return () => { unsubSettings(); unsubProfile(); unsubLinks(); unsubLogs(); unsubWd(); unsubUsers(); };
   }, [user]);
 
   const formatMoney = useCallback((usdVal) => {
@@ -261,6 +410,7 @@ export default function App() {
   }, [showToast]);
 
   const chartData = useMemo(() => generateDailyChartData(globalCpm, links), [globalCpm, links]);
+
   const stats = useMemo(() => {
     const totalViews = links.reduce((sum, l) => sum + (Number(l.views) || 0), 0);
     const totalEarnings = links.reduce((sum, l) => sum + (Number(l.earnings) || 0), 0);
@@ -268,17 +418,45 @@ export default function App() {
     const pendingWd = withdrawals.filter(w => w.status === 'Pending' || w.status === 'Approved').reduce((s, w) => s + (Number(w.amount) || 0), 0);
     const paidWd = withdrawals.filter(w => w.status === 'Paid').reduce((s, w) => s + (Number(w.amount) || 0), 0);
     const availableBalance = Math.max(0, totalEarnings - pendingWd - paidWd);
-    return { totalViews, totalEarnings, avgCpm, availableBalance, pendingWd, paidWd };
+    return {
+      totalViews,
+      totalEarnings,
+      referralEarnings: 0,
+      avgCpm,
+      availableBalance,
+      pendingWd,
+      paidWd,
+      todayViews: totalViews,
+      todayEarnings: totalEarnings,
+    };
   }, [links, withdrawals, globalCpm]);
+
+  const top10Links = useMemo(() => [...links].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 10), [links]);
+
+  const filteredLinks = useMemo(() => {
+    return links.filter(l => {
+      const q = searchQuery.toLowerCase();
+      const matchesSearch =
+        (l.title || '').toLowerCase().includes(q) ||
+        (l.slug || '').toLowerCase().includes(q) ||
+        (l.originalUrl || '').toLowerCase().includes(q);
+      const matchesStatus =
+        statusFilter === 'All' ||
+        (statusFilter === 'Password-Protected' ? Boolean(l.password) : l.status === statusFilter);
+      return matchesSearch && matchesStatus;
+    });
+  }, [links, searchQuery, statusFilter]);
 
   const handleCreateLink = async (e) => {
     e.preventDefault();
-    if (!shortenForm.url.trim()) return showToast('Please paste a valid URL.', 'error');
+    if (!shortenForm.url.trim()) return showToast('Please paste a valid destination URL.', 'error');
     const now = Date.now();
     const activeWindow = rateTimestamps.filter(ts => now - ts < 60000);
     if (activeWindow.length >= RATE_LIMIT_MAX) return showToast('Rate limit hit: Max 5 links/min.', 'error');
     const normalizedUrl = shortenForm.url.startsWith('http') ? shortenForm.url.trim() : `https://${shortenForm.url.trim()}`;
     const slug = (shortenForm.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '') || Math.random().toString(36).slice(2, 8));
+    if (links.some(l => l.slug === slug)) return showToast('That slug is already taken.', 'error');
+
     const newLink = {
       slug,
       shortUrl: `${window.location.origin}/r/${slug}`,
@@ -310,7 +488,82 @@ export default function App() {
     }
   };
 
-  // ---------------- RENDER 4-STEP REDIRECT PAGE (/r/:slug) ----------------
+  const handleToggleLinkStatus = async (link) => {
+    try {
+      const next = link.status === 'Active' ? 'Disabled' : 'Active';
+      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'links', link.id), { status: next });
+      showToast(`Link marked ${next}.`);
+    } catch { showToast('Error updating status.', 'error'); }
+  };
+
+  const handleDeleteLink = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'links', id));
+      showToast('Link deleted.', 'error');
+    } catch { showToast('Error deleting link.', 'error'); }
+  };
+
+  const handleSaveEditLink = async (e) => {
+    e.preventDefault();
+    if (!editingLink) return;
+    try {
+      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'links', editingLink.id), {
+        title: editingLink.title,
+        originalUrl: editingLink.originalUrl,
+      });
+      setEditingLink(null);
+      showToast('Link updated!');
+    } catch { showToast('Error updating link.', 'error'); }
+  };
+
+  const handleWithdrawSubmit = async (e) => {
+    e.preventDefault();
+    const methodObj = PAYOUT_METHODS.find(m => m.id === wdMethod);
+    const amt = parseFloat(wdAmount);
+    if (!amt || isNaN(amt)) return showToast('Enter a valid amount.', 'error');
+    if (amt < methodObj.minUsd) return showToast(`Minimum for ${methodObj.name} is $${methodObj.minUsd}.`, 'error');
+    if (amt > stats.availableBalance) return showToast('Insufficient balance.', 'error');
+    try {
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'withdrawals'), {
+        userId: user?.uid || 'anon',
+        date: new Date().toISOString(),
+        method: methodObj.name,
+        account: wdAccount.trim(),
+        amount: amt,
+        status: 'Pending',
+      });
+      setWdAmount('');
+      showToast('Withdrawal request submitted!');
+    } catch { showToast('Failed to submit withdrawal.', 'error'); }
+  };
+
+  const handleSaveProfile = async () => {
+    if (!user || !isCloudReady) return showToast('Profile saved locally.');
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main'), profile, { merge: true });
+      showToast('Profile & wallets saved!');
+    } catch { showToast('Failed to save profile.', 'error'); }
+  };
+
+  const handleSaveGlobalSettings = async (e) => {
+    e.preventDefault();
+    const parsedCpm = parseFloat(cpmDraft);
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'global'), {
+        globalCpm: !isNaN(parsedCpm) && parsedCpm > 0 ? parsedCpm : globalCpm,
+        tier1Note: tier1Draft,
+        announcement: announcementDraft,
+      }, { merge: true });
+      showToast('Global settings saved!');
+    } catch { showToast('Failed to save settings.', 'error'); }
+  };
+
+  const handleSignOut = async () => {
+    if (isCloudReady && auth) await signOut(auth);
+    showToast('Signed out.');
+  };
+
+  // ---------------- RENDER 4-STEP MONETAG REDIRECT PAGE (/r/:slug) ----------------
   if (redirectSlug) {
     const progressPct = Math.round((redirectState.step / TOTAL_STEPS) * 100);
     return (
@@ -341,7 +594,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Top Monetag Smartlink Banner */}
           <a
             href={MONETAG_SMARTLINK}
             target="_blank"
@@ -387,7 +639,6 @@ export default function App() {
                 </button>
               )}
 
-              {/* Bottom Monetag Smartlink Banner */}
               <a
                 href={MONETAG_SMARTLINK}
                 target="_blank"
@@ -412,129 +663,336 @@ export default function App() {
   }
 
   const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
-    { id: 'links', label: 'Manage Links', icon: Link2 },
-    { id: 'wallet', label: 'Payments', icon: Wallet },
-    { id: 'admin', label: 'Admin', icon: ShieldAlert },
+    { id: 'dashboard', label: 'Dashboard', icon: BarChart3, color: 'text-indigo-500' },
+    { id: 'links', label: 'Manage Links', icon: Link2, color: 'text-blue-500' },
+    { id: 'wallet', label: 'Payments', icon: Wallet, color: 'text-purple-500' },
+    { id: 'shorten', label: 'Tools', icon: Sparkles, color: 'text-rose-400' },
+    { id: 'profile', label: 'Settings', icon: Settings, color: 'text-emerald-500' },
+    { id: 'admin', label: 'Admin', icon: ShieldAlert, color: 'text-rose-500' },
   ];
 
   return (
-    <div className="min-h-screen bg-[#f4f7fc] text-slate-900 flex font-sans">
+    <div className="min-h-screen bg-[#f4f7fc] text-slate-900 flex font-sans selection:bg-[#0b44b4] selection:text-white">
       {toast && (
-        <div className={`fixed bottom-5 right-5 z-[100] px-4 py-3 rounded-2xl shadow-xl text-xs font-bold text-white ${toast.type === 'error' ? 'bg-red-600' : 'bg-slate-900'}`}>
-          {toast.message}
+        <div className={`fixed bottom-5 right-5 z-[100] flex items-center gap-2.5 px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold ${
+          toast.type === 'error' ? 'bg-red-600 text-white border-red-500' : 'bg-slate-900 text-white border-slate-800'
+        }`}>
+          {toast.type === 'error' ? <XCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+          <span>{toast.message}</span>
         </div>
       )}
 
-      {mobileMenuOpen && <div className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" onClick={() => setMobileMenuOpen(false)} />}
+      {mobileMenuOpen && <div className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-xs lg:hidden" onClick={() => setMobileMenuOpen(false)} />}
 
-      <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-64 bg-white border-r border-slate-200 flex flex-col transition-transform ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-          <span className="text-xl font-extrabold text-[#0b44b4]">Chiggu<span className="text-[#12b7e6]">Pay</span></span>
-          <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden"><X className="w-5 h-5" /></button>
+      {/* WHITE DRAWER SIDEBAR (ORIGINAL TFU-STYLE UI) */}
+      <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-72 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-200 ${
+        mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+      }`}>
+        <div className="flex flex-col flex-1 min-h-0">
+          <div className="flex justify-end p-3 lg:hidden">
+            <button onClick={() => setMobileMenuOpen(false)} className="p-1.5 rounded-full border border-slate-200 text-slate-400">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex flex-col items-center pt-2 pb-6 px-4 border-b border-slate-100">
+            <div className="relative">
+              <div className="w-20 h-20 rounded-full bg-indigo-200 flex items-center justify-center text-3xl font-extrabold text-[#0b44b4] shadow-inner">
+                {(profile.alias || 'C').charAt(0).toUpperCase()}
+              </div>
+              <span className="w-4 h-4 rounded-full bg-emerald-500 border-2 border-white absolute bottom-1 right-1" />
+            </div>
+            <div className="mt-3 text-base font-bold text-[#0b44b4] truncate max-w-full">{profile.alias || 'ChigguPay User'}</div>
+            <div className="text-[11px] font-semibold text-slate-400">ChigguPay</div>
+          </div>
+          <nav className="flex-1 overflow-y-auto p-4 space-y-1.5">
+            {navItems.map(item => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }}
+                  className={`w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[15px] font-medium transition-all cursor-pointer ${
+                    isActive ? 'bg-[#0b44b4]/10 text-[#0b44b4] font-bold' : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-[#0b44b4]' : item.color}`} />
+                  <span className="truncate flex-1 text-left">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
-        <nav className="flex-1 p-4 space-y-1.5">
-          {navItems.map(item => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${activeTab === item.id ? 'bg-[#0b44b4]/10 text-[#0b44b4]' : 'text-slate-600 hover:bg-slate-50'}`}
-              >
-                <Icon className="w-4 h-4" /> {item.label}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="p-3 border-t border-slate-100">
+          <button onClick={handleSignOut} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 hover:text-[#0b44b4] cursor-pointer">
+            <LogOut className="w-5 h-5" /> Sign Out
+          </button>
+        </div>
       </aside>
 
+      {/* MAIN CONTENT */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 flex items-center justify-between">
-          <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2"><Menu className="w-6 h-6" /></button>
-          <div className="font-extrabold text-[#0b44b4]">Chiggu<span className="text-[#12b7e6]">Pay</span></div>
-          <button onClick={() => setCurrency(c => c === 'USD' ? 'INR' : 'USD')} className="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-bold">{currency}</button>
+        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200/80 px-4 lg:px-6 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100">
+              <Menu className="w-6 h-6" />
+            </button>
+            <div className="text-lg font-extrabold tracking-tight text-[#0b44b4]">
+              Chiggu<span className="text-[#12b7e6]">Pay</span>
+            </div>
+          </div>
+          <button onClick={() => setActiveTab('profile')} className="w-10 h-10 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:border-[#0b44b4] hover:text-[#0b44b4]">
+            <User className="w-5 h-5" />
+          </button>
         </header>
 
-        <main className="flex-1 p-4 max-w-4xl w-full mx-auto space-y-5">
+        <main className="flex-1 p-4 lg:p-6 max-w-4xl w-full mx-auto space-y-5">
+          {/* ===================== TAB: DASHBOARD ===================== */}
           {activeTab === 'dashboard' && (
-            <>
-              <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+            <div className="space-y-5">
+              {/* QUICK SHORTENER CARD */}
+              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-100 shadow-sm">
                 <form onSubmit={handleCreateLink} className="space-y-3">
                   <input
                     type="text"
-                    placeholder="Paste your URL here..."
+                    placeholder="Your URL Here"
                     value={shortenForm.url}
                     onChange={e => setShortenForm({ ...shortenForm, url: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl bg-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0b44b4]/25"
+                    className="w-full px-4 py-3 rounded-xl bg-slate-100/80 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0b44b4]/25"
                   />
-                  <button type="submit" className="px-6 py-2.5 rounded-xl bg-[#0b44b4] text-white font-bold text-sm">Shorten</button>
+                  <div className="flex items-center gap-3">
+                    <button type="submit" className="px-6 py-2.5 rounded-xl bg-[#0b44b4] hover:bg-[#093691] text-white font-bold text-sm shadow-sm cursor-pointer">
+                      Shorten
+                    </button>
+                    <button type="button" onClick={() => setActiveTab('shorten')} className="px-6 py-2.5 rounded-xl bg-[#12b7e6] hover:bg-[#0ea3cd] text-white font-bold text-sm shadow-sm cursor-pointer">
+                      Advance
+                    </button>
+                  </div>
                 </form>
                 {lastCreatedLink && (
-                  <div className="mt-3 p-3 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#0b44b4] truncate">{lastCreatedLink.shortUrl}</span>
-                    <button onClick={() => copyText(lastCreatedLink.shortUrl, 'Copied!')} className="px-3 py-1.5 rounded-lg bg-[#0b44b4] text-white text-xs font-bold">Copy</button>
+                  <div className="mt-3 p-3 rounded-xl bg-blue-50 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#0b44b4] break-all">{lastCreatedLink.shortUrl}</span>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => copyText(lastCreatedLink.shortUrl, 'Short URL copied!')} className="px-3 py-1.5 rounded-lg bg-[#0b44b4] text-white text-xs font-bold cursor-pointer">Copy</button>
+                      <button onClick={() => setQrModalLink(lastCreatedLink)} className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer">QR</button>
+                    </div>
                   </div>
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white p-4 rounded-2xl border border-slate-100"><div className="text-[11px] font-bold text-slate-400">VIEWS</div><div className="text-xl font-extrabold">{stats.totalViews}</div></div>
-                <div className="bg-white p-4 rounded-2xl border border-slate-100"><div className="text-[11px] font-bold text-slate-400">EARNINGS</div><div className="text-xl font-extrabold">{formatMoney(stats.totalEarnings)}</div></div>
-                <div className="bg-white p-4 rounded-2xl border border-slate-100"><div className="text-[11px] font-bold text-slate-400">AVG CPM</div><div className="text-xl font-extrabold">{formatMoney(stats.avgCpm)}</div></div>
-                <div className="bg-white p-4 rounded-2xl border border-slate-100"><div className="text-[11px] font-bold text-slate-400">BALANCE</div><div className="text-xl font-extrabold">{formatMoney(stats.availableBalance)}</div></div>
+              {/* BLUE REPORT PILL */}
+              <div className="bg-[#0b44b4] text-white rounded-2xl py-3 px-5 text-center font-semibold text-sm shadow-sm">
+                Today's report &nbsp;/&nbsp; {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })}
               </div>
 
-              <div className="bg-white rounded-2xl p-5 border border-slate-100">
-                <h4 className="font-bold text-[#0b44b4] mb-3">Statistics</h4>
-                <div className="h-56 w-full">
+              {/* 2x2 COLORFUL ICON STAT CARDS */}
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase text-slate-400">VIEWS</div>
+                      <div className="text-xl font-extrabold text-slate-900 mt-0.5">{stats.todayViews.toLocaleString()}</div>
+                    </div>
+                    <div className="w-10 h-10 rounded-full bg-[#1dd1a1] text-white flex items-center justify-center shrink-0">
+                      <TrendingUp className="w-5 h-5" />
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs font-semibold text-emerald-500">Live Cloud</div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase text-slate-400">EARNINGS</div>
+                      <div className="text-xl font-extrabold text-slate-900 mt-0.5">{formatMoney(stats.todayEarnings)}</div>
+                    </div>
+                    <div className="w-10 h-10 rounded-full bg-[#12b7e6] text-white flex items-center justify-center shrink-0">
+                      <CreditCard className="w-5 h-5" />
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs font-semibold text-emerald-500">Live Cloud</div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase text-slate-400">REF EARN</div>
+                      <div className="text-xl font-extrabold text-slate-900 mt-0.5">$0.0000</div>
+                    </div>
+                    <div className="w-10 h-10 rounded-full bg-[#ff8c42] text-white flex items-center justify-center shrink-0">
+                      <Users className="w-5 h-5" />
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs font-semibold text-emerald-500">Live Cloud</div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase text-slate-400">AVG CPM</div>
+                      <div className="text-xl font-extrabold text-slate-900 mt-0.5">${stats.avgCpm.toFixed(4)}</div>
+                    </div>
+                    <div className="w-10 h-10 rounded-full bg-[#a855f7] text-white flex items-center justify-center shrink-0 font-extrabold text-base">
+                      %
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs font-semibold text-emerald-500">Live Rate</div>
+                </div>
+              </div>
+
+              {/* ANNOUNCEMENTS CARD */}
+              <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 space-y-3">
+                <h3 className="text-base font-bold text-[#0b44b4]">Announcements</h3>
+                <p className="text-sm text-slate-700">{announcement}</p>
+                <p className="text-xs text-slate-500"><strong>Traffic Rules:</strong> No self-clicks, VPN/proxy, bots, or faucet/PTC traffic allowed.</p>
+              </div>
+
+              {/* STATISTICS CHART CARD */}
+              <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
+                <div className="flex items-center justify-between mb-4">
+                  <h4 className="font-bold text-[#0b44b4]">Statistics</h4>
+                  <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100 text-[#0b44b4]">Last 14 Days</span>
+                </div>
+                <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData}>
+                    <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
+                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
                       <Tooltip />
-                      <Area type="monotone" dataKey="views" stroke="#0b44b4" fill="#0b44b4" fillOpacity={0.1} />
+                      <Area type="monotone" dataKey="views" name="Views" stroke="#22c5d4" strokeWidth={2.5} fill="#22c5d4" fillOpacity={0.08} dot={{ r: 3.5, fill: '#22c5d4' }} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </div>
-            </>
+
+              {/* TOP 10 LINKS TABLE */}
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+                <div className="p-5 pb-3">
+                  <h4 className="font-bold text-[#0b44b4]">Top 10 Links</h4>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="text-slate-700 font-bold border-b border-slate-100">
+                      <tr>
+                        <th className="py-2.5 px-4">Alias</th>
+                        <th className="py-2.5 px-4">Views</th>
+                        <th className="py-2.5 px-4">Link Earnings</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {top10Links.map((link) => (
+                        <tr key={link.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-bold text-[#0b44b4]">/{link.slug}</td>
+                          <td className="py-3 px-4 font-semibold">{Number(link.views || 0).toLocaleString()}</td>
+                          <td className="py-3 px-4 font-bold">{formatMoney(link.earnings)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           )}
 
+          {/* ===================== TAB: SHORTEN (ADVANCE) ===================== */}
+          {activeTab === 'shorten' && (
+            <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm space-y-4">
+              <h3 className="text-lg font-extrabold text-[#0b44b4]">Advance Link Shortener</h3>
+              <form onSubmit={handleCreateLink} className="space-y-3">
+                <input required placeholder="Destination URL" value={shortenForm.url} onChange={e => setShortenForm({ ...shortenForm, url: e.target.value })} className="w-full px-4 py-2.5 rounded-xl bg-slate-100 text-sm" />
+                <input placeholder="Title (Optional)" value={shortenForm.title} onChange={e => setShortenForm({ ...shortenForm, title: e.target.value })} className="w-full px-4 py-2.5 rounded-xl bg-slate-100 text-sm" />
+                <input placeholder="Custom Slug (Optional)" value={shortenForm.slug} onChange={e => setShortenForm({ ...shortenForm, slug: e.target.value })} className="w-full px-4 py-2.5 rounded-xl bg-slate-100 text-sm" />
+                <button type="submit" className="w-full py-3 rounded-xl bg-[#0b44b4] text-white font-bold text-sm cursor-pointer">Generate Short Link</button>
+              </form>
+            </div>
+          )}
+
+          {/* ===================== TAB: MANAGE LINKS ===================== */}
           {activeTab === 'links' && (
-            <div className="space-y-3">
-              {links.map(link => (
-                <div key={link.id} className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl p-3 border border-slate-100 flex gap-2">
+                <input placeholder="Search links..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-slate-100 text-sm" />
+              </div>
+              {filteredLinks.map(link => (
+                <div key={link.id} className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="font-bold text-sm truncate">{link.title}</div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm truncate">{link.title}</span>
+                      <StatusBadge status={link.status} />
+                    </div>
                     <div className="text-xs font-bold text-[#0b44b4] break-all">{link.shortUrl}</div>
                     <div className="text-[11px] text-slate-400 truncate">{link.originalUrl}</div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-bold">{link.views} views</span>
-                    <button onClick={() => copyText(link.shortUrl)} className="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-bold">Copy</button>
+                    <span className="text-xs font-bold">{link.views || 0} views</span>
+                    <button onClick={() => copyText(link.shortUrl, 'Copied!')} className="p-2 rounded-xl bg-slate-100"><Copy className="w-4 h-4" /></button>
+                    <button onClick={() => handleToggleLinkStatus(link)} className="p-2 rounded-xl bg-slate-100"><Power className="w-4 h-4" /></button>
+                    <button onClick={() => handleDeleteLink(link.id)} className="p-2 rounded-xl bg-red-50 text-red-600"><Trash2 className="w-4 h-4" /></button>
                   </div>
                 </div>
               ))}
             </div>
           )}
 
+          {/* ===================== TAB: PAYMENTS ===================== */}
           {activeTab === 'wallet' && (
-            <div className="bg-white rounded-2xl p-5 border border-slate-200">
-              <h3 className="font-bold text-slate-900 mb-2">Available Balance: {formatMoney(stats.availableBalance)}</h3>
-              <p className="text-xs text-slate-500">Minimum withdrawal starts at $4.00 via UPI.</p>
+            <div className="space-y-4">
+              <div className="bg-[#0b44b4] text-white rounded-2xl p-5">
+                <div className="text-xs opacity-80">Available Balance</div>
+                <div className="text-3xl font-extrabold">{formatMoney(stats.availableBalance)}</div>
+              </div>
+              <div className="bg-white rounded-2xl p-5 border border-slate-100">
+                <form onSubmit={handleWithdrawSubmit} className="space-y-3">
+                  <select value={wdMethod} onChange={e => setWdMethod(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 text-sm">
+                    {PAYOUT_METHODS.map(m => <option key={m.id} value={m.id}>{m.name} (Min {m.minLabel})</option>)}
+                  </select>
+                  <input value={wdAccount} onChange={e => setWdAccount(e.target.value)} placeholder="UPI ID / Wallet Address" className="w-full px-3 py-2.5 rounded-xl bg-slate-100 text-sm" />
+                  <input type="number" step="0.01" value={wdAmount} onChange={e => setWdAmount(e.target.value)} placeholder="Amount (USD)" className="w-full px-3 py-2.5 rounded-xl bg-slate-100 text-sm" />
+                  <button type="submit" className="w-full py-3 rounded-xl bg-[#0b44b4] text-white font-bold text-sm">Request Withdrawal</button>
+                </form>
+              </div>
             </div>
           )}
 
+          {/* ===================== TAB: SETTINGS ===================== */}
+          {activeTab === 'profile' && (
+            <div className="bg-white rounded-2xl p-5 border border-slate-100 space-y-3">
+              <h3 className="font-bold text-[#0b44b4]">Settings & Payout Wallets</h3>
+              <input value={profile.alias || ''} onChange={e => setProfile({ ...profile, alias: e.target.value })} placeholder="Username / Alias" className="w-full px-3 py-2.5 rounded-xl bg-slate-100 text-sm" />
+              <input value={profile.wallets?.upi || ''} onChange={e => setProfile({ ...profile, wallets: { ...profile.wallets, upi: e.target.value } })} placeholder="UPI ID" className="w-full px-3 py-2.5 rounded-xl bg-slate-100 text-sm" />
+              <button onClick={handleSaveProfile} className="px-6 py-2.5 rounded-xl bg-[#0b44b4] text-white font-bold text-sm">Save Settings</button>
+            </div>
+          )}
+
+          {/* ===================== TAB: ADMIN ===================== */}
           {activeTab === 'admin' && (
-            <div className="bg-white rounded-2xl p-5 border border-slate-200">
-              <h3 className="font-bold text-slate-900 mb-2">Admin Overview</h3>
-              <p className="text-xs text-slate-500">Registered Users: {adminUsers.length} • Total Links: {links.length}</p>
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl p-5 border border-slate-100">
+                <h3 className="font-bold text-[#0b44b4] mb-3">Admin Overview</h3>
+                <p className="text-xs text-slate-600 mb-3">Registered Users: {adminUsers.length} • Total Links: {links.length}</p>
+                <form onSubmit={handleSaveGlobalSettings} className="space-y-3">
+                  <input type="number" step="0.1" value={cpmDraft} onChange={e => setCpmDraft(e.target.value)} placeholder="Global CPM" className="w-full px-3 py-2 rounded-xl bg-slate-100 text-sm" />
+                  <input value={announcementDraft} onChange={e => setAnnouncementDraft(e.target.value)} placeholder="Announcement" className="w-full px-3 py-2 rounded-xl bg-slate-100 text-sm" />
+                  <button type="submit" className="px-5 py-2 rounded-xl bg-[#0b44b4] text-white text-xs font-bold">Save Global Settings</button>
+                </form>
+              </div>
             </div>
           )}
         </main>
       </div>
+
+      {/* QR MODAL */}
+      {qrModalLink && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-xs w-full text-center space-y-3">
+            <h4 className="font-extrabold">QR Code</h4>
+            <p className="text-xs text-[#0b44b4] font-bold break-all">{qrModalLink.shortUrl}</p>
+            <QrPreviewSVG value={qrModalLink.shortUrl} />
+            <button onClick={() => setQrModalLink(null)} className="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
